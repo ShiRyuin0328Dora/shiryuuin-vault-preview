@@ -125,16 +125,16 @@ document.addEventListener('visibilitychange',syncLoop);window.addEventListener('
 })();
 </script><script>
 (()=>{
- const key='maison-preview-nursery-mock-eggs-v1',list=document.getElementById('storedEggs'),status=document.getElementById('eggStorageStatus'),deposit=document.getElementById('depositMockEgg');
- const limit=12;let eggs=[],ready=false;
- function read(){const raw=localStorage.getItem(key);if(raw===null)return [];const v=JSON.parse(raw);if(!Array.isArray(v)||v.length>limit||v.some(e=>!e||typeof e.id!=='string'||!Number.isFinite(e.at))||new Set(v.map(e=>e.id)).size!==v.length)throw Error('Invalid mock storage');return v;}
- function render(message){list.replaceChildren();deposit.disabled=!ready;status.textContent='お預かり中：'+eggs.length+' / '+limit+' 個'+(message?' — '+message:'');if(!eggs.length&&ready){const p=document.createElement('p');p.textContent='まだお預かりしている卵はありません。';list.append(p);}
- eggs.forEach((egg,i)=>{const row=document.createElement('div');row.className='stored-egg';const label=document.createElement('span');label.textContent='🥚 模擬召喚札 '+(i+1);const b=document.createElement('button');b.type='button';b.textContent='取り出す（模擬）';b.disabled=!ready;b.onclick=()=>change(current=>current.filter(e=>e.id!==egg.id),'模擬卵を取り出しました。実際の召喚札は発行されません。');row.append(label,b);list.append(row);});}
- function refresh(){try{eggs=read();ready=typeof navigator.locks?.request==='function';render(ready?'':'このブラウザでは安全な保管操作に対応していません。記録の閲覧のみ可能です。');}catch(e){ready=false;render('保管記録を読み込めません。元の記録を上書きせず停止しました。');}}
- let busy=false;
- async function change(fn,message){if(!ready||busy)return;busy=true;try{if(navigator.locks?.request){await navigator.locks.request(key,()=>commitChange(fn,message));}else{ready=false;render('このブラウザでは安全な保管操作に対応していません。記録の閲覧のみ可能です。');}}catch(e){ready=false;render('保管操作を完了できませんでした。ページを再読み込みしてください。');}finally{busy=false;}}
- function commitChange(fn,message){try{const current=read(),next=fn(current);if(next.length>limit){eggs=current;render('⚠️ どうやらお部屋がいっぱいのようです');document.getElementById('msg').textContent='ｿﾉｺﾊ ｵｹﾅｲﾃﾞｽ!! ﾀﾏｺﾞｦ ﾌｶｻｾﾃﾈ♡';return;}localStorage.setItem(key,JSON.stringify(next));eggs=next;render(message);}catch(e){ready=false;render('保存できませんでした。記録を再確認するためページを再読み込みしてください。');}}
- deposit.onclick=()=>change(current=>[...current,{id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),at:Date.now()}],'ﾀﾏｺﾞｻﾝ お預かりしました♡');
- window.addEventListener('storage',e=>{if(e.key===key||e.key===null)refresh();});window.addEventListener('pageshow',refresh);refresh();
+const key='maison-preview-nursery-mock-eggs-v1',limit=12,list=document.getElementById('storedEggs'),status=document.getElementById('eggStorageStatus'),deposit=document.getElementById('depositMockEgg');
+const panel=document.createElement('section');panel.className='stored-egg';list.after(panel);
+let records=[],ready=false,busy=false;
+function read(){const raw=localStorage.getItem(key),v=raw===null?[]:JSON.parse(raw);if(!Array.isArray(v)||v.some(e=>!e||typeof e.id!=='string'||!Number.isFinite(e.at)||!['stored','ready','redeemed'].includes(e.state??'stored'))||new Set(v.map(e=>e.id)).size!==v.length)throw Error('Invalid records');const out=v.map(e=>({...e,state:e.state??'stored'}));if(out.filter(e=>e.state==='stored').length>limit)throw Error('Capacity');return out;}
+function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=!ready||busy;b.onclick=fn;return b;}
+function render(message=''){list.replaceChildren();panel.replaceChildren();deposit.disabled=!ready||busy;const stored=records.filter(e=>e.state==='stored');status.textContent='お預かり中：'+stored.length+' / '+limit+' 個'+(message?' — '+message:'');stored.forEach((e,i)=>{const row=document.createElement('div');row.className='stored-egg';row.append('🥚 模擬卵 '+(i+1),button('召喚札として受け取る（模擬）',()=>transition(e.id,'stored','ready')));list.append(row);});const heading=document.createElement('h3');heading.textContent='🎫 模擬召喚札・召喚記録';panel.append(heading);records.filter(e=>e.state!=='stored').forEach(e=>{const row=document.createElement('div');if(e.state==='ready')row.append('🎫 模擬召喚札 ',button('召喚して孵化する（模擬）',()=>transition(e.id,'ready','redeemed')),button('卵として預け直す（模擬）',()=>transition(e.id,'ready','stored')));else row.textContent='💎 模擬宝石獲得済み（景品なし）';panel.append(row);});}
+function refresh(){try{records=read();ready=typeof navigator.locks?.request==='function';render(ready?'':'安全な操作に非対応のため閲覧のみ');}catch{ready=false;render('記録を読み込めません。上書きせず停止しました。');}}
+async function change(fn){if(!ready||busy)return;busy=true;let message='';try{await navigator.locks.request(key,()=>{const current=read(),next=fn(current);if(next.filter(e=>e.state==='stored').length>limit){message='⚠️ どうやらお部屋がいっぱいのようです';document.getElementById('msg').textContent='ｿﾉｺﾊ ｵｹﾅｲﾃﾞｽ!! ﾀﾏｺﾞｦ ﾌｶｻｾﾃﾈ♡';records=current;return;}localStorage.setItem(key,JSON.stringify(next));records=next;});}catch{ready=false;message='操作できませんでした。再読み込みしてください。';}finally{busy=false;render(message);}}
+function transition(id,from,to){return change(current=>current.map(e=>e.id===id&&e.state===from?{...e,state:to}:e));}
+deposit.onclick=()=>change(current=>[...current,{id:crypto.randomUUID(),at:Date.now(),state:'stored'}]);
+window.addEventListener('storage',e=>{if(e.key===key||e.key===null)refresh();});window.addEventListener('pageshow',refresh);refresh();
 })();
 </script></html>
